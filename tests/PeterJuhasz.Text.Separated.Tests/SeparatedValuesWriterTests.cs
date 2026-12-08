@@ -174,6 +174,77 @@ public class SeparatedValuesWriterTests
 	}
 
 	[TestMethod]
+	[DataRow(0L, "\"2026-11-10T12:34:56Z\"", DisplayName = "UTC in whole seconds")]
+	[DataRow(1_230_000L, "\"2026-11-10T12:34:56.1230000+00:00\"", DisplayName = "UTC with milliseconds")]
+	[DataRow(5L, "\"2026-11-10T12:34:56.0000005+00:00\"", DisplayName = "UTC with ticks")]
+	public async Task WriteValue_DateTimeOffset_Utc(long ticks, string expected)
+	{
+		// Arrange
+		using var stream = new MemoryStream();
+		var pipe = PipeWriter.Create(stream);
+		var writer = new SeparatedValuesWriter(pipe, SeparatedValuesWriterOptions.Csv);
+
+		// Act
+		writer.WriteValue(new DateTimeOffset(2026, 11, 10, 12, 34, 56, TimeSpan.Zero).AddTicks(ticks));
+		await writer.FlushAsync(default);
+
+		// Assert
+		Assert.AreEqual(expected, Encoding.UTF8.GetString(stream.ToArray()));
+	}
+
+	[TestMethod]
+	public async Task WriteValue_DateTimeOffset_WithOffset()
+	{
+		// Arrange
+		using var stream = new MemoryStream();
+		var pipe = PipeWriter.Create(stream);
+		var writer = new SeparatedValuesWriter(pipe, SeparatedValuesWriterOptions.Csv);
+
+		// Act
+		writer.WriteValue(new DateTimeOffset(2026, 11, 10, 12, 34, 56, TimeSpan.FromHours(2)));
+		await writer.FlushAsync(default);
+
+		// Assert
+		Assert.AreEqual("\"2026-11-10T12:34:56.0000000+02:00\"", Encoding.UTF8.GetString(stream.ToArray()));
+	}
+
+	[TestMethod]
+	public async Task WriteValue_DateTimeOffset_IsReadAsWritten()
+	{
+		// Arrange
+		DateTimeOffset[] values =
+		[
+			new(2026, 11, 10, 12, 34, 56, TimeSpan.Zero),
+			new DateTimeOffset(2026, 11, 10, 12, 34, 56, 123, TimeSpan.Zero).AddTicks(4567),
+			new(2026, 11, 10, 12, 34, 56, TimeSpan.FromHours(-5)),
+		];
+		using var stream = new MemoryStream();
+		var pipe = PipeWriter.Create(stream);
+		var writer = new SeparatedValuesWriter(pipe, SeparatedValuesWriterOptions.Csv);
+
+		// Act
+		writer.WriteHeader(nameof(TestRecordDate.D));
+		writer.WriteLine();
+		foreach (var value in values)
+		{
+			writer.WriteValue(value);
+			writer.WriteLine();
+		}
+		await writer.FlushAsync(default);
+		stream.Position = 0;
+		var records = await new SeparatedValuesReader<TestRecordDate>(SeparatedValuesReaderOptions.Csv).ReadAsync(stream, default).ToListAsync(default);
+
+		// Assert
+		Assert.AreSequenceEqual(values, records.Select(static r => r.D));
+		// equality of DateTimeOffset ignores the offset
+		Assert.AreSequenceEqual(values.Select(static v => v.Offset), records.Select(static r => r.D.Offset));
+	}
+
+	sealed record class TestRecordDate(
+		DateTimeOffset D
+	);
+
+	[TestMethod]
 	public async Task WriteLine_CustomNewLine()
 	{
 		// Arrange

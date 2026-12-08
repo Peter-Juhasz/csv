@@ -1,4 +1,4 @@
-﻿using System.Buffers;
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
 using System.Reflection;
@@ -6,7 +6,6 @@ using System.Text;
 
 namespace PeterJuhasz.Text.Separated;
 
-[RequiresUnreferencedCode("Uses reflection to create generic types at runtime.")]
 public class SeparatedValuesWriter(PipeWriter writer, SeparatedValuesWriterOptions options)
 {
 	private static readonly ReadOnlyMemory<byte> CrLf = Encoding.UTF8.GetBytes("\r\n");
@@ -112,9 +111,10 @@ public class SeparatedValuesWriter(PipeWriter writer, SeparatedValuesWriterOptio
 
 	public void WriteValue(DateTimeOffset value)
 	{
-		if (value is { Millisecond: 0, Offset: { Hours: 0, Minutes: 0 } })
+		// shorter for utc times in whole seconds, but still with the offset, so they are not read as local times
+		if (value is { Offset.Ticks: 0 } && value.Ticks % TimeSpan.TicksPerSecond is 0)
 		{
-			WriteUtf8FormattableValue(value, "yyyy-MM-ddTHH:mm:ss");
+			WriteUtf8FormattableValue(value, "yyyy-MM-ddTHH:mm:ss'Z'");
 			return;
 		}
 
@@ -182,6 +182,7 @@ public class SeparatedValuesWriter(PipeWriter writer, SeparatedValuesWriterOptio
 		_state = State.AfterLine;
 	}
 
+	[RequiresUnreferencedCode(ReflectionMessage)]
 	public void WriteHeader<T>()
 	{
 		if (_cachedProperties == null)
@@ -197,8 +198,11 @@ public class SeparatedValuesWriter(PipeWriter writer, SeparatedValuesWriterOptio
 		WriteLine();
 	}
 
+	private const string ReflectionMessage = "Uses reflection to read the public properties of the type, which may be trimmed.";
+
 	private PropertyInfo[]? _cachedProperties;
 
+	[RequiresUnreferencedCode(ReflectionMessage)]
 	public void WriteValues<T>(T value)
 	{
 		if (_cachedProperties == null)
